@@ -1,0 +1,32 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Workspaces"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+## Lifecycle
+
+| Argument | On change |
+|---|---|
+| `default_catalog` | Changes in place |
+| `display_name`, `viewer_groups`, `admin_group`, `external_id` | Fixed at create: a change fails the plan |
+| `slug` | Replaces the workspace |
+
+A field that is *fixed at create* cannot be changed through the data API v1. The provider fails the plan instead of replacing the object, so an edit never deletes data by accident. To recreate the object on purpose, run `terraform taint <address>` and apply (`terraform apply -replace` does not get past the check, because Terraform asks the provider to plan the update before it turns it into a replace). See the [Changes and drift](../guides/changes-and-drift) guide.
+
+### Destroy
+
+Destroy deletes the workspace through the API. The service creates the workspace's home catalog with it; `home_catalog` names it.
+
+{{ .SchemaMarkdown | trimspace }}

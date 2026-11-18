@@ -1,0 +1,26 @@
+# Built provider binaries
+terraform-provider-cidp
+*.test
+
+# goreleaser output
+dist/
+
+# Local config: never commit credentials
+.env
+.envrc
+*.auto.tfvars
+*.auto.tfvars.json
+terraform.tfvars
+terraform.tfvars.json
+
+# Terraform state and plan files (in examples/ etc.)
+*.tfstate
+*.tfstate.*
+*.tfplan
+.terraform/
+.terraform.lock.hcl
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

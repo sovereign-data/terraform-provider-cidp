@@ -1,0 +1,29 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Projects & jobs"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+## Lifecycle
+
+| Argument | On change |
+|---|---|
+| `enabled` | Changes in place |
+| `workspace`, `project`, `name` | Points the resource at another job (no create or delete happens) |
+
+### Destroy
+
+Create does not create a job: the job must already be deployed from the project's repository, or the apply fails with "Job not deployed". Destroy only removes the job from Terraform state; the job and its `enabled` state stay as they are.
+
+{{ .SchemaMarkdown | trimspace }}

@@ -1,0 +1,52 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Access"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+## Lifecycle
+
+| Argument | On change |
+|---|---|
+| `privileges` | Changes in place (only the difference is added and removed) |
+| `workspace`, `securable_type`, `full_name`, `principal` | Replaces the grant |
+
+## Privileges
+
+Privileges are spelled the way the service spells them, with spaces (`USE SCHEMA`, not `USE_SCHEMA`). The provider rejects other spellings at plan time. Which privileges a securable type accepts is checked by the service at apply time:
+
+| Privilege | catalog | schema | table |
+|---|:-:|:-:|:-:|
+| `USE CATALOG` | ✓ | | |
+| `USE SCHEMA` | ✓ | ✓ | |
+| `BROWSE` | ✓ | | |
+| `CREATE SCHEMA` | ✓ | | |
+| `CREATE TABLE` | ✓ | ✓ | |
+| `READ METADATA` | ✓ | ✓ | ✓ |
+| `SELECT` | ✓ | ✓ | ✓ |
+| `MODIFY` | ✓ | ✓ | ✓ |
+| `APPLY TAG` | ✓ | ✓ | ✓ |
+| `MANAGE` | ✓ | ✓ | ✓ |
+| `ALL PRIVILEGES` | ✓ | ✓ | ✓ |
+| `READ PERSONAL` | ✓ | ✓ | ✓ |
+
+## Ownership
+
+One `cidp_grant` owns the **direct** privileges of one principal on one securable. Privileges that principal gets outside Terraform show as drift and are removed on the next apply. Other principals on the same securable can be managed by other `cidp_grant` resources, by hand or by another tool. Changes are sent as an add/remove difference with `If-Match`, so a concurrent change to another principal is retried rather than overwritten.
+
+### Destroy
+
+Destroy revokes the principal's direct privileges on the securable. Inherited privileges, other principals and the owner are not touched.
+
+{{ .SchemaMarkdown | trimspace }}

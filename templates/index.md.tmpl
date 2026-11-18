@@ -1,0 +1,71 @@
+---
+page_title: "Provider: CIDP"
+description: |-
+  Manage workspaces, catalogs, schemas, volumes, grants, projects and jobs on the Cloud Independent Data Platform (CIDP).
+---
+
+# CIDP Provider
+
+The CIDP provider manages the **Cloud Independent Data Platform** through the stable operations of its data API v1 (`/api/data/v1`): workspaces, catalogs and their bindings, schemas, volumes, grants, projects, and whether deployed jobs run.
+
+The provider configures the platform's *contents*. It does not deploy the platform itself (the data service, Polaris, Ranger, the SQL engine, the object store) and does not create identity-provider groups or clients: it refers to groups that already exist.
+
+Use the navigation to the left to read about the available resources and data sources. New to the provider? Start with the [Getting started](guides/getting-started) guide.
+
+## Example Usage
+
+{{ tffile "examples/provider/provider.tf" }}
+
+## Authentication
+
+The provider signs in as a **service principal** with the OAuth2 client-credentials grant. Username/password sign-in is not supported: the provider refuses to run when `CIDP_USERNAME` or `CIDP_PASSWORD` is set.
+
+1. Ask the platform team for a client (a client id and secret) in the portal's identity provider.
+2. Give the client the portal permissions the configuration needs (see [Permissions](#permissions)).
+3. Put the secret in the environment as `CIDP_CLIENT_SECRET`. The secret has no provider argument, so it never appears in configuration, plans or state.
+
+```shell
+export CIDP_HOST="https://portal.example.com"
+export CIDP_CLIENT_ID="terraform-ci"
+export CIDP_CLIENT_SECRET="..." # from your secret store
+terraform plan
+```
+
+### Environment variables
+
+| Variable | Argument | Meaning |
+|---|---|---|
+| `CIDP_HOST` | `host` | Base URL of the portal. |
+| `CIDP_CLIENT_ID` | `client_id` | Client id of the service principal. |
+| `CIDP_CLIENT_SECRET` | — | Client secret. Environment only. |
+| `CIDP_CA_CERT_FILE` | `ca_cert_file` | Extra CA certificates (PEM). |
+| `CIDP_INSECURE` | `insecure` | Skip TLS verification (development only). |
+| `CIDP_TIMEOUT` | `timeout_seconds` | Timeout of one HTTP request, in seconds. |
+
+An argument in the configuration overrides the variable.
+
+### Permissions
+
+The service checks the service principal like any other caller: its portal permission (`data.view`, `data.operate`, `data.admin`), its groups, and its grants.
+
+| Resource | Create / update / delete needs |
+|---|---|
+| `cidp_workspace` | `data.admin` to create and delete; `default_catalog` also by an operator of the workspace |
+| `cidp_catalog`, `cidp_catalog_binding` | `data.admin` to create a catalog; otherwise `data.admin` or `MANAGE` on the catalog |
+| `cidp_schema` | access to the workspace; the service checks the caller's privileges on the catalog |
+| `cidp_volume` | an operator of the workspace to create; `MANAGE` to delete |
+| `cidp_grant` | access to the workspace; the service decides per securable who may change its grants |
+| `cidp_project` | access to the workspace; `owner_group` must be one of the workspace's groups the client is in; `CAN MANAGE` to delete |
+| `cidp_job` | `CAN MANAGE` on the job |
+
+Every operation also needs `data.view`.
+
+## Service version check
+
+At configure time the provider reads the service versions the platform reports and refuses to run against a service older than the one it was built for, naming the service and both versions. Upgrade the platform, or pin an older provider version.
+
+## Concurrency and drift
+
+Every update and delete is sent with `If-Match` and the ETag from the last refresh. When the object changed outside Terraform since the plan, the apply fails with "changed outside Terraform" instead of overwriting the change: run `terraform plan` again to see it. Creates that the API keys carry an `Idempotency-Key`, so a retried request never creates an object twice; other creates are sent once and not retried. See [Changes and drift](guides/changes-and-drift).
+
+{{ .SchemaMarkdown | trimspace }}
