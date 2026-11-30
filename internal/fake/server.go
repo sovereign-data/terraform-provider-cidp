@@ -566,7 +566,19 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, raw 
 			writeErr(w, 405, "method_not_allowed", "jobs are deployed, not deleted", nil)
 			return
 		}
-		s.objectOps(w, r, path, body, func(o map[string]any) { o["enabled"] = body["enabled"] })
+		// Enabling a service-principal job is refused while the project has
+		// no principal (routers/jobs.py enable_job).
+		if j, ok := s.Objects[path]; ok && r.Method == http.MethodPatch && body["enabled"] == true &&
+			str(j, "run_as") == "service_principal" && s.Objects[principalPath(seg(1), seg(3))] == nil {
+			writeErr(w, 409, "conflict", seg(5)+" runs as the project's service principal, which does not exist", nil)
+			return
+		}
+		s.objectOps(w, r, path, body, func(o map[string]any) {
+			o["enabled"] = body["enabled"]
+			if body["enabled"] == true {
+				o["disabled_reason"] = nil
+			}
+		})
 
 	default:
 		writeErr(w, 404, "not_found", "no route for "+path, nil)

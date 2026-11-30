@@ -198,3 +198,33 @@ func TestProjectPrincipalLostAnswer(t *testing.T) {
 		},
 	})
 }
+
+// Without a principal, the service refuses to enable a service-principal job:
+// cidp_job shows the refusal as is.
+func TestJobNeedsPrincipal(t *testing.T) {
+	srv := setup(t)
+	seedPrincipalProject(srv)
+	job := `
+provider "cidp" {}
+
+resource "cidp_job" "sync" {
+  workspace = "ws1"
+  project   = "etl"
+  name      = "sync"
+  enabled   = true
+}
+`
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{Config: job, ExpectError: re("sync runs as the project's service principal, which does not exist")},
+			{
+				Config: principalConfig(`["analysts"]`, true),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					objectField(srv, spJobPath, "enabled", true),
+					objectField(srv, spJobPath, "disabled_reason", nil),
+				),
+			},
+		},
+	})
+}

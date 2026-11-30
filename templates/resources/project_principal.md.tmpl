@@ -30,7 +30,7 @@ The client secret stays in the service and is never returned, so it is not in st
 
 ### Destroy
 
-Destroy deletes the principal and its Keycloak client. The service then holds every deployed `run_as: service_principal` job of the project (`enabled = false`, `disabled_reason = "needs_principal"`) until a principal exists again. A `cidp_job` that sets `enabled = true` on such a job shows that as drift; give it `depends_on` on the principal so it is destroyed first and created after.
+Destroy deletes the principal and its Keycloak client. The service then holds every deployed `run_as: service_principal` job of the project (`enabled = false`, `disabled_reason = "needs_principal"`) until a principal exists again. A `cidp_job` that sets `enabled = true` on such a job then shows drift, and applying it fails: the service refuses to enable a job whose principal does not exist. Give the `cidp_job` `depends_on` on the principal, so it is created after the principal and destroyed before it.
 
 The delete carries the ETag of the last read. A run of a job in between moves that tag; when the groups are unchanged the delete is retried once with the fresh tag, otherwise the plan is reported stale.
 
