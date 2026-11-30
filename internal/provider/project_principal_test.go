@@ -21,7 +21,7 @@ const (
 // service-principal job held until the project has a principal.
 func seedPrincipalProject(srv *fake.Server) {
 	srv.Put("/workspaces/ws1", map[string]any{"slug": "ws1", "viewer_groups": []any{"analysts"}, "admin_group": "ws1-admins"})
-	srv.Put("/workspaces/ws1/projects/etl", map[string]any{"slug": "etl", "owner_group": "etl-owners"})
+	srv.Put("/workspaces/ws1/projects/etl", map[string]any{"slug": "etl", "owner_group": "etl-owners", "grantees": []any{"etl-runners"}})
 	srv.Put(spJobPath, map[string]any{
 		"name": "sync", "description": nil, "run_as": "service_principal", "owner": "etl-owners", "deployed": true,
 		"enabled": false, "disabled_reason": fake.NeedsPrincipal, "schedule": nil, "timezone": "UTC",
@@ -147,21 +147,54 @@ func TestProjectPrincipalConflicts(t *testing.T) {
 				ExpectError: re("Project already has a service principal"),
 			},
 			{
+				// No group holds CAN RUN: the service's 409 is shown as is.
 				PreConfig: func() {
 					srv.Mu.Lock()
 					delete(srv.Objects, principalPath)
+					srv.CanRunGroups = []string{"etl-runners"}
 					srv.Mu.Unlock()
 				},
-				Config: principalConfig(`["analysts", "etl-owners"]`, false),
+				Config:      principalConfig(`["analysts", "etl-owners"]`, false),
+				ExpectError: re("could not run this project's jobs"),
+			},
+			{
+				// A grantee of the project may be a group of the principal.
+				Config: principalConfig(`["analysts", "etl-runners"]`, false),
+				Check:  objectField(srv, principalPath, "groups", []any{"analysts", "etl-runners"}),
 			},
 			{
 				PreConfig: func() {
-					srv.EditBeforeNextIfMatch = func(o map[string]any) { o["groups"] = []any{"analysts"} }
+					srv.EditBeforeNextIfMatch = func(o map[string]any) { o["groups"] = []any{"etl-runners"} }
 				},
 				Config:      "provider \"cidp\" {}\n",
 				ExpectError: re("changed outside Terraform"),
 			},
 			{Config: "provider \"cidp\" {}\n", Check: objectGone(srv, principalPath)},
+		},
+	})
+}
+
+// A create whose answer is lost is not retried (it has no Idempotency-Key):
+// the apply fails, and the next one reports the principal it made.
+func TestProjectPrincipalLostAnswer(t *testing.T) {
+	srv := setup(t)
+	seedPrincipalProject(srv)
+	cfg := principalConfig(`["analysts"]`, false)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{PreConfig: func() { srv.FailAfterCommitOnce = true }, Config: cfg, ExpectError: re("503")},
+			{Config: cfg, ExpectError: re("Project already has a service principal")},
+			{
+				PreConfig: func() {
+					srv.Mu.Lock()
+					delete(srv.Objects, principalPath)
+					srv.Mu.Unlock()
+				},
+				Config: cfg,
+				Check:  principalCreates(srv, 2), // one lost, none retried, this one
+
+			},
 		},
 	})
 }

@@ -34,7 +34,8 @@ func principalPath(ws, project string) string {
 }
 
 // allowedGroups: the workspace's viewer and admin groups and the project's
-// owner group, never a person.
+// owner group and grantees, never a person. The fake has no project
+// permissions API: a test seeds the grantees in the project's "grantees".
 func (s *Server) allowedGroups(ws, project string) []any {
 	set := map[string]bool{}
 	if w, ok := s.Objects["/workspaces/"+ws]; ok {
@@ -47,6 +48,11 @@ func (s *Server) allowedGroups(ws, project string) []any {
 	}
 	if p, ok := s.Objects["/workspaces/"+ws+"/projects/"+project]; ok {
 		set[str(p, "owner_group")] = true
+		if gs, ok := p["grantees"].([]any); ok {
+			for _, g := range gs {
+				set[g.(string)] = true
+			}
+		}
 	}
 	var out []string
 	for g := range set {
@@ -139,6 +145,11 @@ func (s *Server) principalOps(w http.ResponseWriter, r *http.Request, ws, projec
 		gs := []any{}
 		for _, g := range groups {
 			gs = append(gs, g)
+		}
+		if s.CanRunGroups != nil && !slices.ContainsFunc(groups, func(g string) bool { return slices.Contains(s.CanRunGroups, g) }) {
+			writeErr(w, 409, "principal_cannot_run", "The service principal could not run this project's jobs: "+
+				"its groups hold no CAN RUN on project "+project+". Choose a group that holds CAN RUN on the project", nil)
+			return
 		}
 		cid := "portal-data-sp-" + ws + "-" + project
 		s.Objects[path] = map[string]any{"client_id": cid, "username": "service-account-" + cid, "groups": gs,

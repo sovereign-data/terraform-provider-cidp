@@ -54,6 +54,10 @@ type Server struct {
 	// them to hold CREATE EXTERNAL VOLUME on its storage location (FA8).
 	// Nil: the caller has data.admin, as the Terraform principal usually does.
 	CallerGroups []string
+	// CanRunGroups: when set, the groups that hold CAN RUN on every project.
+	// A service principal with none of them is refused with 409
+	// principal_cannot_run (#941). Nil: every group may run.
+	CanRunGroups []string
 
 	idem map[string]idemEntry
 }
