@@ -20,13 +20,19 @@ description: |-
 | Argument | On change |
 |---|---|
 | `force_destroy` | Changes in place (state only) |
-| `comment`, `owner_group` | Fixed at create: a change fails the plan |
+| `comment`, `owner_group`, `volume_type`, `storage_location`, `storage_path` | Fixed at create: a change fails the plan |
 | `workspace`, `catalog`, `schema`, `name` | Replaces the volume |
 
 A field that is *fixed at create* cannot be changed through the data API v1. The provider fails the plan instead of replacing the object, so an edit never deletes data by accident. To recreate the object on purpose, run `terraform taint <address>` and apply (`terraform apply -replace` does not get past the check, because Terraform asks the provider to plan the update before it turns it into a replace). See the [Changes and drift](../guides/changes-and-drift) guide.
 
+## Managed and external volumes
+
+A `MANAGED` volume (the default) stores its files in the service. An `EXTERNAL` volume sits over `storage_path` below a [`cidp_storage_location`](storage_location); its files belong to whoever writes them there. Creating one needs `data.admin`, or a workspace administrator whose group holds `CREATE EXTERNAL VOLUME` on the location (see [`cidp_storage_location_grant`](storage_location_grant)). The path must not overlap a catalog, schema or other volume. Write it without a leading or trailing `/`.
+
 ### Destroy
 
-Destroy is refused while the volume holds files (the provider lists them first; the v1 delete itself always drops the files). To delete it with its files, set `force_destroy = true`, apply, then destroy.
+A managed volume: destroy is refused while the volume holds files (the provider lists them first; the v1 delete itself always drops the files). To delete it with its files, set `force_destroy = true`, apply, then destroy.
+
+An external volume: destroy deletes the volume and leaves its files in the storage location, so it needs no `force_destroy`.
 
 {{ .SchemaMarkdown | trimspace }}

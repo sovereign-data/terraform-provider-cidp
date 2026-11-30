@@ -1,0 +1,34 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Catalog"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+## Lifecycle
+
+| Argument | On change |
+|---|---|
+| `comment` | Changes in place |
+| `url` | Fixed at create: a change fails the plan |
+| `name` | Replaces the location |
+
+A field that is *fixed at create* cannot be changed through the data API v1. A replace would also delete the location's grants, including those made in the portal for other groups, so the provider fails the plan instead. To move a location, register the new URL as another location, move what sits under the old one, then remove it from the configuration. See the [Changes and drift](../guides/changes-and-drift) guide.
+
+The data API has no single-location read, so the provider reads the location from the list. For the same reason a location has no ETag: its updates and its delete are sent without `If-Match`, and a change made in the portal shows as drift on the next plan rather than as a stale-plan error.
+
+### Destroy
+
+The service refuses to delete a location while a catalog, schema or external volume sits under it (`409 location_in_use`): destroy or move those first. Deleting a location also deletes its grants. No files are deleted.
+
+{{ .SchemaMarkdown | trimspace }}

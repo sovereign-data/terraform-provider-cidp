@@ -51,6 +51,8 @@ func (d *listDS) Schema(_ context.Context, _ datasource.SchemaRequest, resp *dat
 			nested[k] = schema.StringAttribute{Computed: true, MarkdownDescription: desc}
 		case t.Equal(boo):
 			nested[k] = schema.BoolAttribute{Computed: true, MarkdownDescription: desc}
+		case t.Equal(num):
+			nested[k] = schema.Int64Attribute{Computed: true, MarkdownDescription: desc}
 		default:
 			nested[k] = schema.ListAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: desc}
 		}
@@ -101,12 +103,14 @@ func (d *listDS) Read(ctx context.Context, req datasource.ReadRequest, resp *dat
 var (
 	str  = types.StringType
 	boo  = types.BoolType
+	num  = types.Int64Type
 	strs = types.ListType{ElemType: types.StringType}
 )
 
 func sv(s string) attr.Value  { return types.StringValue(s) }
 func ov(p *string) attr.Value { return optString(p) }
 func bv(b bool) attr.Value    { return types.BoolValue(b) }
+func nv(n int) attr.Value     { return types.Int64Value(int64(n)) }
 func lv(in []string) attr.Value {
 	e := make([]attr.Value, 0, len(in))
 	for _, s := range in {
@@ -174,6 +178,28 @@ func NewCatalogsDataSource() datasource.DataSource {
 	}
 }
 
+func NewStorageLocationsDataSource() datasource.DataSource {
+	return &listDS{
+		name: "storage_locations", listKey: "storage_locations",
+		desc: "The registered storage locations (needs `data.admin`).",
+		item: map[string]attr.Type{"name": str, "url": str, "comment": str, "catalogs": num, "schemas": num},
+		docs: map[string]string{
+			"name": "Location name.", "url": "`s3://bucket[/prefix]`.", "comment": "Free-text description.",
+			"catalogs": "Number of catalogs under the location.", "schemas": "Number of schemas under the location.",
+		},
+		fetch: func(ctx context.Context, c *client.Client, _ map[string]string) ([]map[string]attr.Value, error) {
+			l, err := c.ListStorageLocations(ctx)
+			out := make([]map[string]attr.Value, 0, len(l))
+			for _, x := range l {
+				out = append(out, map[string]attr.Value{
+					"name": sv(x.Name), "url": sv(x.URL), "comment": ov(x.Comment), "catalogs": nv(x.Catalogs), "schemas": nv(x.Schemas),
+				})
+			}
+			return out, err
+		},
+	}
+}
+
 func NewSchemasDataSource() datasource.DataSource {
 	return &listDS{
 		name: "schemas", listKey: "schemas",
@@ -210,11 +236,12 @@ func NewVolumesDataSource() datasource.DataSource {
 			{name: "schema", desc: "Schema name.", required: true},
 		},
 		item: map[string]attr.Type{
-			"name": str, "full_name": str, "volume_id": str, "volume_type": str, "comment": str, "owner_group": str, "read_only": boo,
+			"name": str, "full_name": str, "volume_id": str, "volume_type": str, "storage_location": str, "storage_path": str, "comment": str, "owner_group": str, "read_only": boo,
 		},
 		docs: map[string]string{
 			"name": "Volume name.", "full_name": "`catalog.schema.volume`.", "volume_id": "Service-assigned UUID.",
-			"volume_type": "Always `MANAGED`: the service stores the files.", "comment": "Free-text description.",
+			"volume_type":      "`MANAGED` (the service stores the files) or `EXTERNAL` (over `storage_path` below `storage_location`).",
+			"storage_location": "`EXTERNAL` only: the storage location the volume sits under.", "storage_path": "`EXTERNAL` only: the folders below the storage location.", "comment": "Free-text description.",
 			"owner_group": "Group that owns the volume.", "read_only": "True when the catalog is bound read-only to this workspace.",
 		},
 		fetch: func(ctx context.Context, c *client.Client, in map[string]string) ([]map[string]attr.Value, error) {
@@ -222,7 +249,7 @@ func NewVolumesDataSource() datasource.DataSource {
 			out := make([]map[string]attr.Value, 0, len(l))
 			for _, x := range l {
 				out = append(out, map[string]attr.Value{
-					"name": sv(x.Name), "full_name": sv(x.FullName), "volume_id": sv(x.VolumeID), "volume_type": sv(x.VolumeType),
+					"name": sv(x.Name), "full_name": sv(x.FullName), "volume_id": sv(x.VolumeID), "volume_type": sv(x.VolumeType), "storage_location": ov(x.StorageLocation), "storage_path": ov(x.StoragePath),
 					"comment": ov(x.Comment), "owner_group": ov(x.OwnerGroup), "read_only": bv(x.ReadOnly),
 				})
 			}

@@ -46,5 +46,7 @@ Read-Only:
 - `name` (String) Volume name.
 - `owner_group` (String) Group that owns the volume.
 - `read_only` (Boolean) True when the catalog is bound read-only to this workspace.
+- `storage_location` (String) `EXTERNAL` only: the storage location the volume sits under.
+- `storage_path` (String) `EXTERNAL` only: the folders below the storage location.
 - `volume_id` (String) Service-assigned UUID.
-- `volume_type` (String) Always `MANAGED`: the service stores the files.
+- `volume_type` (String) `MANAGED` (the service stores the files) or `EXTERNAL` (over `storage_path` below `storage_location`).

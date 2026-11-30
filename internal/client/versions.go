@@ -13,7 +13,7 @@ import (
 // reports an older version, or none, is refused at configure time.
 var MinServiceVersions = map[string]string{
 	"system":     "1.4",  // GET /config
-	"catalog":    "1.11", // workspaces, catalogs, bindings, schemas, volumes
+	"catalog":    "1.14", // workspaces, catalogs, bindings, schemas, volumes; external volumes (1.13), storage location grants (1.14)
 	"governance": "1.11", // permissions (grant)
 	"projects":   "1.6",  // projects
 	"jobs":       "1.5",  // jobs

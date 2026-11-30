@@ -17,12 +17,12 @@ A CIDP tenant is built in five layers. This provider covers **layer 3** (data co
 |---|---|---|---|---|
 | 0 | Infrastructure: Postgres, Keycloak, Ranger, Polaris, SQE, object store, Kafka, data service | Docker Compose (dev only, complete); Helm chart and operator for the **data service only**; Strimzi manifests for Kafka | Partly | **No production deployment for Polaris, Ranger, SQE, Keycloak or the object store found in `ai-portal-data` or `ai-portal`.** The only charts there are data, spark-gateway, portal and wiki. The SBP tenant does not install the data app. |
 | 1 | Identity: realm, clients, groups | Realm JSON import (`realm-portal.json`) and `bootstrap.py phase_keycloak` | Partly (JSON) | No client for Terraform. Groups are mapped, never created. Nothing manages groups per tenant. |
-| 2 | Platform config: Polaris realm, Ranger service-defs, storage locations, engines, git hosts, limits | `bootstrap.py`, env vars, API (storage locations) | No | Bootstrap is a script; **storage locations are stable API but not in the provider.** |
-| 3 | Data contents: workspaces, catalogs, bindings, schemas, volumes, grants | API, UI, CLI (read and grants), dev seed | **Yes: this provider** | Tables, and permissions on volumes. |
+| 2 | Platform config: Polaris realm, Ranger service-defs, storage locations, engines, git hosts, limits | `bootstrap.py`, env vars, API (storage locations) | No | Bootstrap is a script. Storage locations and their grants are now in the provider (`cidp_storage_location`, `cidp_storage_location_grant`). |
+| 3 | Data contents: workspaces, catalogs, bindings, schemas, volumes, grants | API, UI, CLI (read and grants), dev seed | **Yes: this provider** | Tables, and permissions on volumes. External volumes are covered (`volume_type = "EXTERNAL"`). |
 | 4 | Workloads: projects, job deployment, job principal, job/project permissions | API, CLI `cidp jobs deploy`, `project.yml` / `databricks.yml` in git | Half | **Deployment and the job principal are stable API but not in the provider.** A job with `run_as: service_principal` is held (`needs_principal`) until its project has one. |
 
-**The three highest-value additions to the provider are:**
-1. `cidp_storage_location`;
+**The highest-value additions to the provider were:**
+1. `cidp_storage_location` (done, with `cidp_storage_location_grant`);
 2. `cidp_project_principal`;
 3. `cidp_project_deployment`.
 
@@ -44,7 +44,7 @@ All three are stable. Together they let one `terraform apply` take a tenant from
 | 1.5 | `portal-data-svc` admin rights (create clients, manage `PRINCIPAL_GROUPS`) | `bootstrap.py phase_keycloak` | Script; could move to a Keycloak provider |
 | 2.1 | Object-store users, buckets and policies | `iam-init.sh` (dev), the operator's object-store Job | Operator, or a cloud provider for the bucket |
 | 2.2 | Polaris realm and principals; Ranger service-defs and base policies | `bootstrap.py phase_polaris` / `phase_ranger` | Script. **Not in any API**, by design: the service owns Polaris. |
-| 2.3 | Storage locations | API `storage_locations_*` (stable, `data.admin`), UI | **Gap → `cidp_storage_location`** |
+| 2.3 | Storage locations | API `storage_locations_*` (stable, `data.admin`), UI | `cidp_storage_location`, `cidp_storage_location_grant` ✓ |
 | 2.4 | SQL engine and Spark gateway URLs, git hosts, git OAuth, rate limits | Env vars (`PORTAL_DATA_*`) | In the Helm values or operator CR, not the API |
 | 3.1 | Workspaces | API | `cidp_workspace` ✓ |
 | 3.2 | Shared catalogs and bindings | API | `cidp_catalog`, `cidp_catalog_binding` ✓ |
@@ -75,7 +75,6 @@ All three are stable. Together they let one `terraform apply` take a tenant from
 
 | Operations | Proposed resource | Value | Effort | Note |
 |---|---|---|---|---|
-| `storage_locations_*` (list, create, update, delete) | `cidp_storage_location` | **High.** Catalogs and schemas refer to it by name; today it is created by hand | S | `data.admin`; keyed create; has PATCH |
 | `jobs_principal_get/put/delete` | `cidp_project_principal` | **High.** Jobs with `run_as: service_principal` are held with `disabled_reason = needs_principal` until it exists | S | `data.admin`. The service creates the Keycloak client `portal-data-sp-<ws>-<project>` and keeps its secret in its own store; no API returns the secret, so nothing secret reaches state (`job_principals.py`) |
 | `jobs_deployment_get/put/delete`, `…/validate` | `cidp_project_deployment` (git ref, target) | **High.** Turns `cidp_job` from "adopt" into a full lifecycle; `validate` fits plan time | M | `CAN MANAGE` on the project. Decide whether the git commit is an input or drift. |
 | `projects_permissions_get/update` | `cidp_project_permissions` | Medium | S | Spec TF-2 puts this out of scope; needs a spec change |
@@ -94,7 +93,7 @@ Chameleon had 33 resources, about 36 data sources and 1 ephemeral. Most of them 
 
 | Chameleon | CIDP | Why |
 |---|---|---|
-| `warehouse`, `storage_bucket`, `principal`, `principal_role`, `principal_role_assignment`, `catalog_role`, `catalog_role_assignment` | none | The service owns Polaris. Raw Polaris objects are not exposed. Storage is the stable `storage_locations` API (→ gap). |
+| `warehouse`, `storage_bucket`, `principal`, `principal_role`, `principal_role_assignment`, `catalog_role`, `catalog_role_assignment` | none | The service owns Polaris. Raw Polaris objects are not exposed. Storage is the stable `storage_locations` API (`cidp_storage_location`). |
 | `namespace` | `cidp_schema` | Same concept |
 | `table`, `table_load` | none | Tables come from pipelines; loads are operations, not state |
 | `grant` (SQL GRANT/REVOKE) | `cidp_grant` | Through the governance API, authoritative per principal |
@@ -159,7 +158,7 @@ Two rules follow:
    - A documented Terraform client in the realm.
    - Move `bootstrap.py phase_keycloak` and the role mapping into the realm import or a Keycloak provider.
 4. **Provider P1:**
-   - `cidp_storage_location`;
+   - ~~`cidp_storage_location`~~ (done);
    - `cidp_project_principal`;
    - `cidp_project_deployment`, with `validate` at plan time.
    - Each needs fake support first, per the repo rules.
