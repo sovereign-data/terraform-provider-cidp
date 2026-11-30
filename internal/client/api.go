@@ -145,6 +145,99 @@ func (c *Client) DeleteCatalogBinding(ctx context.Context, catalog, workspace st
 	return err
 }
 
+// ---- storage locations ----
+
+type StorageLocationCreate struct {
+	Name    string  `json:"name"`
+	URL     string  `json:"url"`
+	Comment *string `json:"comment,omitempty"`
+}
+
+type StorageLocationInfo struct {
+	Name     string  `json:"name"`
+	URL      string  `json:"url"`
+	Comment  *string `json:"comment"`
+	Catalogs int     `json:"catalogs"`
+	Schemas  int     `json:"schemas"`
+}
+
+func (c *Client) CreateStorageLocation(ctx context.Context, in StorageLocationCreate) (*StorageLocationInfo, error) {
+	var out StorageLocationInfo
+	_, err := c.Do(ctx, Request{Method: http.MethodPost, Path: "/storage-locations", Body: in, Keyed: true}, &out)
+	return &out, err
+}
+
+func (c *Client) ListStorageLocations(ctx context.Context) ([]StorageLocationInfo, error) {
+	return ListAll[StorageLocationInfo](ctx, c, "/storage-locations", nil)
+}
+
+// GetStorageLocation finds one location in the list: the contract has no
+// single-object GET, so a storage location carries no ETag, and its PATCH and
+// DELETE are sent without If-Match (as for catalog bindings). A missing
+// location is reported as a 404.
+func (c *Client) GetStorageLocation(ctx context.Context, name string) (*StorageLocationInfo, error) {
+	all, err := c.ListStorageLocations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if all[i].Name == name {
+			return &all[i], nil
+		}
+	}
+	return nil, &APIError{Status: http.StatusNotFound, Code: "not_found", Message: "no storage location " + name}
+}
+
+// UpdateStorageLocation changes the comment; "" clears it.
+func (c *Client) UpdateStorageLocation(ctx context.Context, name, comment string) (*StorageLocationInfo, error) {
+	var out StorageLocationInfo
+	_, err := c.Do(ctx, Request{Method: http.MethodPatch, Path: P("storage-locations", name),
+		Body: map[string]string{"comment": comment}}, &out)
+	return &out, err
+}
+
+// DeleteStorageLocation is refused (409 location_in_use) while a catalog,
+// schema or external volume sits under the location; its grants go with it.
+func (c *Client) DeleteStorageLocation(ctx context.Context, name string) error {
+	_, err := c.Do(ctx, Request{Method: http.MethodDelete, Path: P("storage-locations", name)}, nil)
+	return err
+}
+
+type StorageLocationGrant struct {
+	Group     string `json:"group"`
+	Privilege string `json:"privilege"`
+}
+
+type StorageLocationGrantInfo struct {
+	Group     string `json:"group"`
+	Privilege string `json:"privilege"`
+	GrantedBy string `json:"granted_by"`
+	GrantedAt string `json:"granted_at"`
+}
+
+type StorageLocationPermissions struct {
+	Grants []StorageLocationGrantInfo `json:"grants"`
+}
+
+func (c *Client) GetStorageLocationPermissions(ctx context.Context, name string) (*StorageLocationPermissions, *Response, error) {
+	var out StorageLocationPermissions
+	r, err := c.Get(ctx, P("storage-locations", name, "permissions"), &out)
+	return &out, r, err
+}
+
+// PutStorageLocationPermissions replaces the whole grant set, under If-Match.
+func (c *Client) PutStorageLocationPermissions(ctx context.Context, name string, grants []StorageLocationGrant, etag string) (*StorageLocationPermissions, *Response, error) {
+	if grants == nil {
+		grants = []StorageLocationGrant{}
+	}
+	var out StorageLocationPermissions
+	r, err := c.Do(ctx, Request{
+		Method: http.MethodPut, Path: P("storage-locations", name, "permissions"),
+		Body: map[string]any{"grants": grants}, IfMatch: etag,
+	}, &out)
+	return &out, r, err
+}
+
 // ---- schemas ----
 
 type SchemaCreate struct {
@@ -198,20 +291,28 @@ type VolumeCreate struct {
 	Name       string  `json:"name"`
 	Comment    *string `json:"comment,omitempty"`
 	OwnerGroup *string `json:"owner_group,omitempty"`
+	// VolumeType is MANAGED (the service default) or EXTERNAL; an EXTERNAL
+	// volume sits over StoragePath below StorageLocation (catalog 1.13).
+	VolumeType      string  `json:"volume_type,omitempty"`
+	StorageLocation *string `json:"storage_location,omitempty"`
+	StoragePath     *string `json:"storage_path,omitempty"`
 }
 
 type VolumeInfo struct {
-	VolumeID    string  `json:"volume_id"`
-	Name        string  `json:"name"`
-	CatalogName string  `json:"catalog_name"`
-	SchemaName  string  `json:"schema_name"`
-	FullName    string  `json:"full_name"`
-	VolumeType  string  `json:"volume_type"`
-	Comment     *string `json:"comment"`
-	OwnerGroup  *string `json:"owner_group"`
-	ReadOnly    bool    `json:"read_only"`
-	CreatedAt   string  `json:"created_at"`
-	CreatedBy   string  `json:"created_by"`
+	VolumeID    string `json:"volume_id"`
+	Name        string `json:"name"`
+	CatalogName string `json:"catalog_name"`
+	SchemaName  string `json:"schema_name"`
+	FullName    string `json:"full_name"`
+	VolumeType  string `json:"volume_type"`
+	// StorageLocation and StoragePath are set for an EXTERNAL volume only.
+	StorageLocation *string `json:"storage_location"`
+	StoragePath     *string `json:"storage_path"`
+	Comment         *string `json:"comment"`
+	OwnerGroup      *string `json:"owner_group"`
+	ReadOnly        bool    `json:"read_only"`
+	CreatedAt       string  `json:"created_at"`
+	CreatedBy       string  `json:"created_by"`
 }
 
 type VolumeFile struct {

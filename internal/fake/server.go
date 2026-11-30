@@ -2,7 +2,8 @@
 // the unit and plugin tests. It implements what the provider relies on:
 // GET /config, OIDC discovery and the client-credentials grant, strong ETags
 // with If-Match (412 on mismatch), Idempotency-Key replay, cursor paging, and
-// the destroy refusals of schemas (tables), catalogs and volumes (confirm).
+// the destroy refusals of schemas (tables), catalogs and volumes (confirm),
+// storage locations with their grants, and external volumes.
 package fake
 
 import (
@@ -47,6 +48,11 @@ type Server struct {
 	// request targets, before the tag is compared: a concurrent edit that
 	// lands between Terraform's plan and its apply.
 	EditBeforeNextIfMatch func(obj map[string]any)
+	// CallerGroups: when set, the caller lacks data.admin and is a workspace
+	// administrator in these groups. Then an external volume needs one of
+	// them to hold CREATE EXTERNAL VOLUME on its storage location (FA8).
+	// Nil: the caller has data.admin, as the Terraform principal usually does.
+	CallerGroups []string
 
 	idem map[string]idemEntry
 }
@@ -62,7 +68,7 @@ type idemEntry struct {
 func New() *Server {
 	s := &Server{
 		ServiceVersions: map[string]string{
-			"system": "1.4", "catalog": "1.11", "governance": "1.11", "projects": "1.6", "jobs": "1.5",
+			"system": "1.6", "catalog": "1.15", "governance": "1.28", "projects": "1.9", "jobs": "1.11",
 		},
 		Objects:     map[string]map[string]any{},
 		Tables:      map[string]int{},
@@ -406,6 +412,19 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, raw 
 			w.WriteHeader(204)
 		}
 
+	// /storage-locations[/{name}[/permissions]]: no single-object GET, so
+	// the location itself has no ETag and its PATCH and DELETE take no If-Match.
+	case n == 1 && segs[0] == "storage-locations":
+		if r.Method == http.MethodGet {
+			s.listLocations(w, r)
+			return
+		}
+		s.createLocation(w, body)
+	case n == 2 && segs[0] == "storage-locations":
+		s.locationOps(w, r, seg(1), body)
+	case n == 3 && segs[0] == "storage-locations" && segs[2] == "permissions":
+		s.locationPermissions(w, r, seg(1), body)
+
 	// schemas: /workspaces/{ws}/catalogs/{c}/schemas[/{s}]
 	case n == 5 && segs[2] == "catalogs" && segs[4] == "schemas":
 		if r.Method == http.MethodGet {
@@ -435,16 +454,38 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, raw 
 			return
 		}
 		name := str(body, "name")
+		vtype := orDefault(body["volume_type"], "MANAGED")
+		var location, storagePath any
+		if vtype == "EXTERNAL" {
+			loc, p, ok := s.externalVolume(w, str(body, "storage_location"), str(body, "storage_path"))
+			if !ok {
+				return
+			}
+			location, storagePath = loc, p
+		} else if body["storage_location"] != nil || body["storage_path"] != nil {
+			writeErr(w, 422, "volume_type", "A storage location is for an EXTERNAL volume", nil)
+			return
+		}
 		s.create(w, path, name, map[string]any{
 			"volume_id": "vol-" + name, "name": name, "catalog_name": seg(3), "schema_name": seg(5),
-			"full_name": seg(3) + "." + seg(5) + "." + name, "volume_type": "MANAGED", "comment": body["comment"],
+			"full_name": seg(3) + "." + seg(5) + "." + name, "volume_type": vtype, "comment": body["comment"],
 			"owner_group": body["owner_group"], "privileges": []any{}, "read_only": false,
+			"storage_location": location, "storage_path": storagePath,
 			"created_at": "2026-11-16T00:00:00Z", "created_by": ClientID,
 		})
 	case n == 8 && segs[6] == "volumes":
 		if r.Method == http.MethodDelete && r.URL.Query().Get("confirm") != seg(7) {
 			writeErr(w, 400, "invalid_parameter", "confirm must repeat the volume name", nil)
 			return
+		}
+		// An external volume's files are the producer's: they stay behind
+		// (VolumeFiles is left as is); a managed volume's go with it.
+		if r.Method == http.MethodDelete && str(s.Objects[path], "volume_type") != "EXTERNAL" {
+			defer func() {
+				if _, ok := s.Objects[path]; !ok {
+					delete(s.VolumeFiles, path)
+				}
+			}()
 		}
 		s.objectOps(w, r, path, body, nil)
 	case n == 9 && segs[6] == "volumes" && segs[8] == "files":

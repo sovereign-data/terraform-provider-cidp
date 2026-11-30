@@ -135,12 +135,12 @@ func TestImmutableFieldFailsPlan(t *testing.T) {
 // TF2-1: a service older than the provider needs is refused, naming it.
 func TestTF2_1_OlderServiceRefused(t *testing.T) {
 	srv := setup(t)
-	srv.ServiceVersions["catalog"] = "1.10"
+	srv.ServiceVersions["catalog"] = "1.13"
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: factories,
 		Steps: []resource.TestStep{{
 			Config:      ws("WS One"),
-			ExpectError: re("catalog: service has 1.10, provider needs >= 1.11"),
+			ExpectError: re("catalog: service has 1.13, provider needs >= 1.14"),
 		}},
 	})
 }

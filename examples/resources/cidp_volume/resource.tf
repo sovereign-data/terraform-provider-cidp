@@ -18,3 +18,19 @@ resource "cidp_volume" "landing" {
   name      = "landing"
   comment   = "Uploaded source files"
 }
+
+# An external volume over files a producer writes below a storage location.
+resource "cidp_storage_location" "drop" {
+  name = "drop"
+  url  = "s3://acme-lake/drop"
+}
+
+resource "cidp_volume" "orders" {
+  workspace        = cidp_schema.raw.workspace
+  catalog          = cidp_schema.raw.catalog
+  schema           = cidp_schema.raw.name
+  name             = "orders"
+  volume_type      = "EXTERNAL"
+  storage_location = cidp_storage_location.drop.name
+  storage_path     = "orders/eu"
+}

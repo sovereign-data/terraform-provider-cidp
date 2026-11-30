@@ -45,13 +45,13 @@ func TestCompareVersions(t *testing.T) {
 func TestOlderServiceRefused(t *testing.T) {
 	srv := fake.New()
 	defer srv.Close()
-	srv.ServiceVersions["catalog"] = "1.10"
+	srv.ServiceVersions["catalog"] = "1.13"
 	delete(srv.ServiceVersions, "jobs")
 	_, err := client.New(context.Background(), client.Config{Host: srv.URL, ClientID: fake.ClientID, ClientSecret: fake.ClientSecret})
 	if err == nil {
 		t.Fatal("want refusal")
 	}
-	for _, want := range []string{"catalog: service has 1.10, provider needs >= 1.11", "jobs: not reported"} {
+	for _, want := range []string{"catalog: service has 1.13, provider needs >= 1.14", "jobs: not reported"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}

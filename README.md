@@ -38,7 +38,9 @@ separate question and still open.
 | `cidp_catalog` ¹ | `/catalogs` | `comment`, `isolation` | `owner_group`, `storage_location` | `name` |
 | `cidp_catalog_binding` | `/catalogs/{c}/bindings/{ws}` | `binding` | – | `catalog`, `workspace` |
 | `cidp_schema` | `…/catalogs/{c}/schemas` | `force_destroy` | – | all other inputs |
-| `cidp_volume` | `…/schemas/{s}/volumes` | `force_destroy` | – | all other inputs |
+| `cidp_storage_location` ³ | `/storage-locations` | `comment` | `url` | `name` |
+| `cidp_storage_location_grant` ³ | `/storage-locations/{l}/permissions` | `privileges` | – | `storage_location`, `group` |
+| `cidp_volume` | `…/schemas/{s}/volumes` | `force_destroy` | `comment`, `owner_group`, `volume_type`, `storage_location`, `storage_path` | `workspace`, `catalog`, `schema`, `name` |
 | `cidp_grant` | `…/permissions/{type}/{name}` | `privileges` | – | `workspace`, `securable_type`, `full_name`, `principal` |
 | `cidp_project` | `…/projects` | – | `name`, `description`, `owner_group`, `git_url`, `branch`, `template` | `workspace`, `slug` |
 | `cidp_job` ² | `…/projects/{p}/jobs/{name}` | `enabled` | – | `workspace`, `project`, `name` |
@@ -47,9 +49,12 @@ separate question and still open.
 ² Jobs are deployed from a project's job definitions; the API cannot create or delete
 them. The resource takes over a deployed job and sets `enabled`. Destroy only drops it
 from state, with a warning.
+³ Not in the spec's list (TF-2) either. Catalogs, schemas and external volumes refer to a
+storage location by name, and a workspace administrator needs a grant on it to create an
+external volume (catalog service 1.13 and 1.14).
 
 Data sources: `cidp_workspaces`, `cidp_catalogs`,
-`cidp_catalog_bindings`, `cidp_schemas`, `cidp_volumes`,
+`cidp_catalog_bindings`, `cidp_storage_locations`, `cidp_schemas`, `cidp_volumes`,
 `cidp_projects`, `cidp_jobs`. Each follows the list cursor to the end.
 
 Generated docs are in [`docs/`](docs/) (registry layout, built from [`templates/`](templates/) and the schema descriptions), and examples in [`examples/`](examples/). Start with the [getting-started guide](docs/guides/getting-started.md).
@@ -94,29 +99,33 @@ Sign-in is service-principal only, with the OAuth2 client-credentials grant.
   - A `412` fails the apply with "changed outside Terraform … run `terraform
     plan` again". The provider never overwrites the change.
   - One exception: the ETag of a catalog also covers its bindings, and a
-    permissions document covers every principal. So when the tag no longer
+    permissions document (also a storage location's grant set) covers every
+    principal. So when the tag no longer
     matches but the fields this resource owns are unchanged, the provider retries
     once with the fresh tag. If those fields did change, the 412 stands.
   - Grants on the same securable are applied one at a time within one provider
     process. Grants applied by aliased providers or by separate runs rely on
     that single retry.
   - Bindings have no single GET, so they are written without `If-Match`.
-- **Idempotent creates (TF-4).** Creates of workspaces, catalogs, schemas and
-  projects send an `Idempotency-Key`, and a retry reuses the same key, so a lost
+    Storage locations have no ETag in the contract, so `comment` changes and
+    deletes are sent without `If-Match` too.
+- **Idempotent creates (TF-4).** Creates of workspaces, catalogs, schemas,
+  storage locations and projects send an `Idempotency-Key`, and a retry reuses the same key, so a lost
   response creates one object, not two. Volume create has no key in the
   contract, so it is never retried.
 - **Refusals (TF-5).** A service refusal fails the apply and is shown as is.
   - `force_destroy` on a schema sends `confirm`, which drops its tables.
-  - The volume API always deletes a volume's files with it, so the guard for
-    volumes runs in the provider: without `force_destroy`, destroying a volume
-    that holds files fails.
+  - The volume API always deletes a managed volume's files with it, so the guard
+    for volumes runs in the provider: without `force_destroy`, destroying a
+    managed volume that holds files fails. An external volume's files stay in
+    its storage location, so it is destroyed without the guard.
 - **Retries.** The provider retries `GET`, `PUT`, `DELETE` and keyed `POST` on
   429, 502, 503 and 504, and also on 500 for `GET`. It backs off from 500 ms to
   30 s, honours `Retry-After`, and refreshes the token once on a 401.
 
 ## Not covered
 
-Storage locations, deployments, principals and service accounts, secrets, table
+Deployments, principals and service accounts, secrets, table
 DDL, and every preview (non-stable) operation.
 
 ## Development

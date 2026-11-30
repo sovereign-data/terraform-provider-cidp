@@ -1,0 +1,35 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Access"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+## Lifecycle
+
+| Argument | On change |
+|---|---|
+| `privileges` | Changes in place |
+| `storage_location`, `group` | Replaces the grant |
+
+## Ownership
+
+One `cidp_storage_location_grant` owns the privileges of one group on one storage location. Privileges that group gets outside Terraform show as drift and are removed on the next apply. The data API replaces a location's whole grant set at once, so each write reads the set, changes only this group's rows and sends the other groups' grants back as they were, with `If-Match`. When another group's grant changes in between (often another `cidp_storage_location_grant` in the same apply), the write is retried once with the fresh tag. When this group's own grant changed, the plan is reported stale.
+
+The only privilege on a storage location is `CREATE EXTERNAL VOLUME`. It lets a workspace administrator in the group create external volumes over the location; `data.admin` can always do so.
+
+### Destroy
+
+Destroy revokes the group's privileges on the location. External volumes made under the grant stay. Other groups' grants are not touched.
+
+{{ .SchemaMarkdown | trimspace }}
