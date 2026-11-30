@@ -43,6 +43,7 @@ separate question and still open.
 | `cidp_volume` | `…/schemas/{s}/volumes` | `force_destroy` | `comment`, `owner_group`, `volume_type`, `storage_location`, `storage_path` | `workspace`, `catalog`, `schema`, `name` |
 | `cidp_grant` | `…/permissions/{type}/{name}` | `privileges` | – | `workspace`, `securable_type`, `full_name`, `principal` |
 | `cidp_project` | `…/projects` | – | `name`, `description`, `owner_group`, `git_url`, `branch`, `template` | `workspace`, `slug` |
+| `cidp_project_principal` ⁴ | `…/projects/{p}/principal` | – | `groups` | `workspace`, `project` |
 | `cidp_job` ² | `…/projects/{p}/jobs/{name}` | `enabled` | – | `workspace`, `project`, `name` |
 
 ¹ Not in the spec's list (TF-2). It is added because a binding needs a shared catalog to bind.
@@ -52,6 +53,9 @@ from state, with a warning.
 ³ Not in the spec's list (TF-2) either. Catalogs, schemas and external volumes refer to a
 storage location by name, and a workspace administrator needs a grant on it to create an
 external volume (catalog service 1.13 and 1.14).
+⁴ Not in the spec's list (TF-2) either. A project's `run_as: service_principal` jobs
+are held until it has one; destroying it holds them again. The client secret stays in
+the service and never reaches state.
 
 Data sources: `cidp_workspaces`, `cidp_catalogs`,
 `cidp_catalog_bindings`, `cidp_storage_locations`, `cidp_schemas`, `cidp_volumes`,
@@ -98,9 +102,10 @@ Sign-in is service-principal only, with the OAuth2 client-credentials grant.
     it as `If-Match` on update and delete.
   - A `412` fails the apply with "changed outside Terraform … run `terraform
     plan` again". The provider never overwrites the change.
-  - One exception: the ETag of a catalog also covers its bindings, and a
+  - Exceptions: the ETag of a catalog also covers its bindings, and a
     permissions document (also a storage location's grant set) covers every
-    principal. So when the tag no longer
+    principal, and a project principal's tag moves with every run
+    (`last_used_at`). So when the tag no longer
     matches but the fields this resource owns are unchanged, the provider retries
     once with the fresh tag. If those fields did change, the 412 stands.
   - Grants on the same securable are applied one at a time within one provider
@@ -112,20 +117,23 @@ Sign-in is service-principal only, with the OAuth2 client-credentials grant.
 - **Idempotent creates (TF-4).** Creates of workspaces, catalogs, schemas,
   storage locations and projects send an `Idempotency-Key`, and a retry reuses the same key, so a lost
   response creates one object, not two. Volume create has no key in the
-  contract, so it is never retried.
+  contract, so it is never retried. Nor is the project principal create (a `PUT`
+  without a key): a lost answer is reported on the next apply as a principal that
+  already exists.
 - **Refusals (TF-5).** A service refusal fails the apply and is shown as is.
   - `force_destroy` on a schema sends `confirm`, which drops its tables.
   - The volume API always deletes a managed volume's files with it, so the guard
     for volumes runs in the provider: without `force_destroy`, destroying a
     managed volume that holds files fails. An external volume's files stay in
     its storage location, so it is destroyed without the guard.
-- **Retries.** The provider retries `GET`, `PUT`, `DELETE` and keyed `POST` on
+- **Retries.** The provider retries `GET`, `PUT` (except the project principal
+  create), `DELETE` and keyed `POST` on
   429, 502, 503 and 504, and also on 500 for `GET`. It backs off from 500 ms to
   30 s, honours `Retry-After`, and refreshes the token once on a 401.
 
 ## Not covered
 
-Deployments, principals and service accounts, secrets, table
+Deployments, service accounts other than the project principal, secrets, table
 DDL, and every preview (non-stable) operation.
 
 ## Development

@@ -93,6 +93,10 @@ type Request struct {
 	// resource address: the service replays a key for 24h, so a deterministic
 	// key would replay a stale answer after a destroy and re-create.
 	Keyed bool
+	// Once marks a create sent with an idempotent method (PUT) but without an
+	// Idempotency-Key in the contract: it is never retried, since a retry after
+	// a lost answer would be refused (409) or create twice.
+	Once bool
 }
 
 // Response is the outcome of a successful call.
@@ -362,8 +366,11 @@ func (c *Client) do(ctx context.Context, r Request, out any, auth bool) (*Respon
 
 // retryable: only calls that are safe to repeat. GET, PUT and DELETE are
 // idempotent; a POST only when keyed (the service replays it); PATCH never
-// (a retried PATCH would race its own If-Match).
+// (a retried PATCH would race its own If-Match); a Once call never.
 func (c *Client) retryable(r Request) bool {
+	if r.Once {
+		return false
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete:
 		return true

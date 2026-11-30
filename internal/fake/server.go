@@ -39,8 +39,9 @@ type Server struct {
 	Creates         map[string]int            // collection path → successful creates
 	Requests        []string                  // "METHOD path" log
 
-	// FailAfterCommitOnce: the next keyed POST is applied, then answered 503,
-	// as if the connection dropped after the service committed.
+	// FailAfterCommitOnce: the next keyed POST (or principal PUT, a create
+	// without a key) is applied, then answered 503, as if the connection
+	// dropped after the service committed.
 	FailAfterCommitOnce bool
 	// FailNextIfMatch: the next request carrying If-Match gets 412.
 	FailNextIfMatch bool
@@ -192,8 +193,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	rec := httptest.NewRecorder()
 	s.route(rec, r, path, raw)
 
-	if key != "" && rec.Code >= 200 && rec.Code < 300 {
-		s.idem[key] = idemEntry{fingerprint: fp, status: rec.Code, body: rec.Body.Bytes()}
+	principalPut := r.Method == http.MethodPut && strings.HasSuffix(path, "/principal")
+	if (key != "" || principalPut) && rec.Code >= 200 && rec.Code < 300 {
+		if key != "" {
+			s.idem[key] = idemEntry{fingerprint: fp, status: rec.Code, body: rec.Body.Bytes()}
+		}
 		if s.FailAfterCommitOnce {
 			s.FailAfterCommitOnce = false
 			writeErr(w, 503, "unavailable", "connection dropped after commit", nil)
@@ -545,6 +549,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, raw 
 			return
 		}
 		s.objectOps(w, r, path, body, nil)
+
+	// a project's service principal
+	case n == 5 && segs[2] == "projects" && segs[4] == "principal":
+		s.principalOps(w, r, seg(1), seg(3), body)
 
 	// jobs: /workspaces/{ws}/projects/{p}/jobs[/{j}]
 	case n == 5 && segs[4] == "jobs":

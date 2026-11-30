@@ -495,3 +495,48 @@ func (c *Client) UpdateJob(ctx context.Context, ws, project, name string, enable
 func (c *Client) ListJobs(ctx context.Context, ws, project string) ([]JobInfo, error) {
 	return ListAll[JobInfo](ctx, c, jobsPath(ws, project), nil)
 }
+
+// ---- project service principals ----
+
+// PrincipalInfo is a project's service principal (PrincipalOut). Exists is
+// false when the project has none; the GET still answers 200.
+type PrincipalInfo struct {
+	Exists        bool     `json:"exists"`
+	ClientID      *string  `json:"client_id"`
+	Username      *string  `json:"username"`
+	Groups        []string `json:"groups"`
+	CreatedBy     *string  `json:"created_by"`
+	CreatedAt     *string  `json:"created_at"`
+	LastUsedAt    *string  `json:"last_used_at"`
+	AllowedGroups []string `json:"allowed_groups"`
+	Available     bool     `json:"available"`
+	CannotRun     *string  `json:"cannot_run"`
+}
+
+func principalPath(ws, project string) string { return projectsPath(ws) + P(project) + "/principal" }
+
+func (c *Client) GetPrincipal(ctx context.Context, ws, project string) (*PrincipalInfo, *Response, error) {
+	var out PrincipalInfo
+	r, err := c.Get(ctx, principalPath(ws, project), &out)
+	return &out, r, err
+}
+
+// CreatePrincipal: PUT, but a create (a second one is 409) with no
+// Idempotency-Key in the contract, so it is sent once.
+func (c *Client) CreatePrincipal(ctx context.Context, ws, project string, groups []string) (*PrincipalInfo, *Response, error) {
+	var out PrincipalInfo
+	r, err := c.Do(ctx, Request{
+		Method: http.MethodPut, Path: principalPath(ws, project),
+		Body: map[string][]string{"groups": groups}, Once: true,
+	}, &out)
+	return &out, r, err
+}
+
+// DeletePrincipal answers 200 with how many jobs stopped (JobsRevokedOut).
+func (c *Client) DeletePrincipal(ctx context.Context, ws, project, etag string) (int64, error) {
+	var out struct {
+		Stopped int64 `json:"stopped"`
+	}
+	_, err := c.Do(ctx, Request{Method: http.MethodDelete, Path: principalPath(ws, project), IfMatch: etag}, &out)
+	return out.Stopped, err
+}

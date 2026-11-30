@@ -180,3 +180,33 @@ func TestPathEscaping(t *testing.T) {
 		t.Errorf("P = %s", got)
 	}
 }
+
+// The principal PUT is a create without an Idempotency-Key: a lost answer is
+// not retried (a retry would be refused 409, or create twice).
+func TestPrincipalCreateNotRetried(t *testing.T) {
+	srv := fake.New()
+	defer srv.Close()
+	c := newClient(t, srv)
+	ctx := context.Background()
+	if _, _, err := c.CreateWorkspace(ctx, client.WorkspaceCreate{Slug: "w", DisplayName: "W", ViewerGroups: []string{"g"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.CreateProject(ctx, "w", client.ProjectCreate{Slug: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	srv.FailAfterCommitOnce = true
+	_, _, err := c.CreatePrincipal(ctx, "w", "p", []string{"g"})
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != 503 {
+		t.Fatalf("want the 503 itself, got %v", err)
+	}
+	puts := 0
+	for _, r := range srv.Requests {
+		if r == "PUT "+client.BasePath+"/workspaces/w/projects/p/principal" {
+			puts++
+		}
+	}
+	if puts != 1 || srv.Creates["/workspaces/w/projects/p/principal"] != 1 {
+		t.Errorf("PUT sent %d times, created %d times; want 1 and 1", puts, srv.Creates["/workspaces/w/projects/p/principal"])
+	}
+}

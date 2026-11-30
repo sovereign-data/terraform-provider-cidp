@@ -19,11 +19,11 @@ A CIDP tenant is built in five layers. This provider covers **layer 3** (data co
 | 1 | Identity: realm, clients, groups | Realm JSON import (`realm-portal.json`) and `bootstrap.py phase_keycloak` | Partly (JSON) | No client for Terraform. Groups are mapped, never created. Nothing manages groups per tenant. |
 | 2 | Platform config: Polaris realm, Ranger service-defs, storage locations, engines, git hosts, limits | `bootstrap.py`, env vars, API (storage locations) | No | Bootstrap is a script. Storage locations and their grants are now in the provider (`cidp_storage_location`, `cidp_storage_location_grant`). |
 | 3 | Data contents: workspaces, catalogs, bindings, schemas, volumes, grants | API, UI, CLI (read and grants), dev seed | **Yes: this provider** | Tables, and permissions on volumes. External volumes are covered (`volume_type = "EXTERNAL"`). |
-| 4 | Workloads: projects, job deployment, job principal, job/project permissions | API, CLI `cidp jobs deploy`, `project.yml` / `databricks.yml` in git | Half | **Deployment and the job principal are stable API but not in the provider.** A job with `run_as: service_principal` is held (`needs_principal`) until its project has one. |
+| 4 | Workloads: projects, job deployment, job principal, job/project permissions | API, CLI `cidp jobs deploy`, `project.yml` / `databricks.yml` in git | Half | The job principal is in the provider (`cidp_project_principal`), which releases jobs with `run_as: service_principal` held as `needs_principal`. **Deployment is stable API but not in the provider.** |
 
 **The highest-value additions to the provider were:**
 1. `cidp_storage_location` (done, with `cidp_storage_location_grant`);
-2. `cidp_project_principal`;
+2. `cidp_project_principal` (done);
 3. `cidp_project_deployment`.
 
 All three are stable. Together they let one `terraform apply` take a tenant from an empty platform to running jobs. Everything else in the provider is either already covered or waiting on preview APIs.
@@ -53,7 +53,7 @@ All three are stable. Together they let one `terraform apply` take a tenant from
 | 3.5 | Tables | Created by jobs and SQL, not declared | No: tables belong to pipelines (see §5) |
 | 3.6 | Table classification and profile | API (stable) | Possible: `cidp_table_classification` (low priority) |
 | 4.1 | Projects | API, CLI | `cidp_project` ✓ |
-| 4.2 | **Job principal** (`portal-data-sp-<ws>-<project>`) | API `jobs_principal_put` (stable, `data.admin`) | **Gap → `cidp_project_principal`** |
+| 4.2 | **Job principal** (`portal-data-sp-<ws>-<project>`) | API `jobs_principal_put` (stable, `data.admin`) | `cidp_project_principal` ✓ |
 | 4.3 | **Deploy jobs** from the project's git (`project.yml` / `databricks.yml`) | API `jobs_deployment_put`, CLI `cidp jobs deploy` | **Gap → `cidp_project_deployment`** |
 | 4.4 | Enable or disable a job | API | `cidp_job` ✓ (adopts; has no create) |
 | 4.5 | Project, job and volume permissions (`CAN MANAGE` and others) | API (stable) | Gap: out of scope in TF-2 ("permissions beyond grants") |
@@ -75,7 +75,6 @@ All three are stable. Together they let one `terraform apply` take a tenant from
 
 | Operations | Proposed resource | Value | Effort | Note |
 |---|---|---|---|---|
-| `jobs_principal_get/put/delete` | `cidp_project_principal` | **High.** Jobs with `run_as: service_principal` are held with `disabled_reason = needs_principal` until it exists | S | `data.admin`. The service creates the Keycloak client `portal-data-sp-<ws>-<project>` and keeps its secret in its own store; no API returns the secret, so nothing secret reaches state (`job_principals.py`) |
 | `jobs_deployment_get/put/delete`, `…/validate` | `cidp_project_deployment` (git ref, target) | **High.** Turns `cidp_job` from "adopt" into a full lifecycle; `validate` fits plan time | M | `CAN MANAGE` on the project. Decide whether the git commit is an input or drift. |
 | `projects_permissions_get/update` | `cidp_project_permissions` | Medium | S | Spec TF-2 puts this out of scope; needs a spec change |
 | `jobs_permissions_get/update` | `cidp_job_permissions` | Medium | S | Same |
@@ -97,7 +96,7 @@ Chameleon had 33 resources, about 36 data sources and 1 ephemeral. Most of them 
 | `namespace` | `cidp_schema` | Same concept |
 | `table`, `table_load` | none | Tables come from pipelines; loads are operations, not state |
 | `grant` (SQL GRANT/REVOKE) | `cidp_grant` | Through the governance API, authoritative per principal |
-| `user`, `keycloak_role`, `service_principal` | none | Identity is outside the API. The project's job principal is the stable `jobs_principal_put` (→ gap). |
+| `user`, `keycloak_role`, `service_principal` | none | Identity is outside the API. The project's job principal is `cidp_project_principal`. |
 | `workspace`, `workspace_catalog_attachment` | `cidp_workspace`, `cidp_catalog_binding` | Same concept |
 | `workspace_member`, `workspace_admin` | `viewer_groups`, `admin_group` on `cidp_workspace` | CIDP maps groups and never edits membership |
 | `project`, `connection` | `cidp_project` (`git_url`) | Git hosts are platform config (env) |
@@ -159,7 +158,7 @@ Two rules follow:
    - Move `bootstrap.py phase_keycloak` and the role mapping into the realm import or a Keycloak provider.
 4. **Provider P1:**
    - ~~`cidp_storage_location`~~ (done);
-   - `cidp_project_principal`;
+   - ~~`cidp_project_principal`~~ (done);
    - `cidp_project_deployment`, with `validate` at plan time.
    - Each needs fake support first, per the repo rules.
 5. **Provider P2** (needs a spec change for "permissions beyond grants"): project, job and volume permissions.

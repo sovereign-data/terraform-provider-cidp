@@ -1,0 +1,37 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Projects & jobs"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+## Lifecycle
+
+| Argument | On change |
+|---|---|
+| `groups` | Fixed at create: a change fails the plan |
+| `workspace`, `project` | Replaces the principal |
+
+The data API v1 cannot change a principal's groups. The provider fails the plan instead of replacing the principal, because a replace deletes it first and the new one can still be refused (a group not allowed, no group with `CAN RUN`), which would leave the project's jobs held. To recreate it on purpose, run `terraform taint <address>` and apply. See the [Changes and drift](../guides/changes-and-drift) guide.
+
+The create is sent once and never retried: it has no `Idempotency-Key`, and a project has at most one principal. If the service's answer is lost, the principal may exist without being in state; the next apply then reports that the project already has one. Delete it in the portal and apply again.
+
+The client secret stays in the service and is never returned, so it is not in state. `last_used_at` and the other values that change with every run are not stored either, so a run does not show as drift.
+
+### Destroy
+
+Destroy deletes the principal and its Keycloak client. The service then holds every deployed `run_as: service_principal` job of the project (`enabled = false`, `disabled_reason = "needs_principal"`) until a principal exists again. A `cidp_job` that sets `enabled = true` on such a job shows that as drift; give it `depends_on` on the principal so it is destroyed first and created after.
+
+The delete carries the ETag of the last read. A run of a job in between moves that tag; when the groups are unchanged the delete is retried once with the fresh tag, otherwise the plan is reported stale.
+
+{{ .SchemaMarkdown | trimspace }}
