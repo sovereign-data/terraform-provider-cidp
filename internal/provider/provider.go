@@ -171,6 +171,7 @@ func (p *cidpProvider) Resources(context.Context) []func() resource.Resource {
 		NewVolumeResource,
 		NewGrantResource,
 		NewProjectResource,
+		NewProjectPrincipalResource,
 		NewJobResource,
 	}
 }

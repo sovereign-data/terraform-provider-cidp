@@ -39,8 +39,9 @@ type Server struct {
 	Creates         map[string]int            // collection path → successful creates
 	Requests        []string                  // "METHOD path" log
 
-	// FailAfterCommitOnce: the next keyed POST is applied, then answered 503,
-	// as if the connection dropped after the service committed.
+	// FailAfterCommitOnce: the next keyed POST (or principal PUT, a create
+	// without a key) is applied, then answered 503, as if the connection
+	// dropped after the service committed.
 	FailAfterCommitOnce bool
 	// FailNextIfMatch: the next request carrying If-Match gets 412.
 	FailNextIfMatch bool
@@ -53,6 +54,10 @@ type Server struct {
 	// them to hold CREATE EXTERNAL VOLUME on its storage location (FA8).
 	// Nil: the caller has data.admin, as the Terraform principal usually does.
 	CallerGroups []string
+	// CanRunGroups: when set, the groups that hold CAN RUN on every project.
+	// A service principal with none of them is refused with 409
+	// principal_cannot_run (#941). Nil: every group may run.
+	CanRunGroups []string
 
 	idem map[string]idemEntry
 }
@@ -192,8 +197,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	rec := httptest.NewRecorder()
 	s.route(rec, r, path, raw)
 
-	if key != "" && rec.Code >= 200 && rec.Code < 300 {
-		s.idem[key] = idemEntry{fingerprint: fp, status: rec.Code, body: rec.Body.Bytes()}
+	principalPut := r.Method == http.MethodPut && strings.HasSuffix(path, "/principal")
+	if (key != "" || principalPut) && rec.Code >= 200 && rec.Code < 300 {
+		if key != "" {
+			s.idem[key] = idemEntry{fingerprint: fp, status: rec.Code, body: rec.Body.Bytes()}
+		}
 		if s.FailAfterCommitOnce {
 			s.FailAfterCommitOnce = false
 			writeErr(w, 503, "unavailable", "connection dropped after commit", nil)
@@ -546,6 +554,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, raw 
 		}
 		s.objectOps(w, r, path, body, nil)
 
+	// a project's service principal
+	case n == 5 && segs[2] == "projects" && segs[4] == "principal":
+		s.principalOps(w, r, seg(1), seg(3), body)
+
 	// jobs: /workspaces/{ws}/projects/{p}/jobs[/{j}]
 	case n == 5 && segs[4] == "jobs":
 		s.list(w, r, path)
@@ -554,7 +566,19 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, raw 
 			writeErr(w, 405, "method_not_allowed", "jobs are deployed, not deleted", nil)
 			return
 		}
-		s.objectOps(w, r, path, body, func(o map[string]any) { o["enabled"] = body["enabled"] })
+		// Enabling a service-principal job is refused while the project has
+		// no principal (routers/jobs.py enable_job).
+		if j, ok := s.Objects[path]; ok && r.Method == http.MethodPatch && body["enabled"] == true &&
+			str(j, "run_as") == "service_principal" && s.Objects[principalPath(seg(1), seg(3))] == nil {
+			writeErr(w, 409, "conflict", seg(5)+" runs as the project's service principal, which does not exist", nil)
+			return
+		}
+		s.objectOps(w, r, path, body, func(o map[string]any) {
+			o["enabled"] = body["enabled"]
+			if body["enabled"] == true {
+				o["disabled_reason"] = nil
+			}
+		})
 
 	default:
 		writeErr(w, 404, "not_found", "no route for "+path, nil)
